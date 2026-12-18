@@ -85,3 +85,6 @@ pwrite64_re = re.compile(r"pwrite64\((?P<fd>\d+)<(?P<path>[\w\d:+/_\-\.\[\]]+)>,
 # read
 read_re = re.compile(r"read\((?P<fd>\d+)<(?P<path>[\w\d:+/_\-\.\[\]]+)>,\s")
 pread64_re = re.compile(r"pread64\((?P<fd>\d+)<(?P<path>[\w\d:+/_\-\.\[\]]+)>,\s")
+
+# copy_file_range
+copy_file_range_re = re.compile(r"copy_file_range\((?P<in_fd>\d+)<(?P<in_path>[\w\d:+/_\-\.\[\]]+)>,\s[\w\d]+,\s+(?P<out_fd>\d+)<(?P<out_path>[\w\d:+/_\-\.\[\]]+)>")
