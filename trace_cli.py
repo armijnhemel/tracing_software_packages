@@ -1235,7 +1235,7 @@ def single_tracefile(tracefile_root, pid, parent, cwd, command, output_directory
                     trace_process.pipe_to_fds = copy.copy(pipe_to_fds)
                 trace_process.open_fds = list(open_fds.values())
             elif syscall == 'dup2':
-                dup2_res = syscalls.dup2_re.search(line)
+                dup2_res = syscalls.dup23_re.search(line)
                 if not dup2_res:
                     continue
 
