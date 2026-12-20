@@ -580,25 +580,25 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
                 trace_processes[pid].add_statted_file(stat_file)
             elif debug:
                 print('newfstatat failed:', line, file=sys.stderr)
-        #elif syscall in ['read', 'pread64']:
-        #    if syscall == 'read':
-        #        result = syscalls.read_re.search(line)
-        #    elif syscall == 'pread64':
-        #        result = syscalls.pread64_re.search(line)
-        #
-        #    if result:
-        #        if debug:
-        #            print(f'{syscall} failed:', line, file=sys.stderr)
-        #         continue
-        #    # store the path of the file that was read from, except
-        #    # if it is a pipe
-        #    read_path = read_res.group('path')
-        #    if not read_path.startswith('pipe:['):
-        #        read.add(read_path)
-        #    else:
-        #        # fd related to the pipe is an input
-        #        pass
+        elif syscall in ['read', 'pread64']:
+            if syscall == 'read':
+                result = syscalls.read_re.search(line)
+            elif syscall == 'pread64':
+                result = syscalls.pread64_re.search(line)
 
+            if not result:
+                if debug:
+                    print(f'{syscall} failed:', line, file=sys.stderr)
+                continue
+
+            # store the path of the file that was read from, except
+            # if it is a pipe
+            read_path = read_res.group('path')
+            if not read_path.startswith('pipe:['):
+                read.add(read_path)
+            else:
+                # fd related to the pipe is an input
+                pass
         elif syscall == 'copy_file_range':
             result = syscalls.copy_file_range_re.search(line)
             if not result:
@@ -1408,23 +1408,6 @@ def single_tracefile(tracefile_root, pid, parent, cwd, command, output_directory
                     trace_process.pipe_to_fds = copy.copy(pipe_to_fds)
                 elif debug:
                     print('pipe2 failed:', line, file=sys.stderr)
-            elif syscall in ['read', 'pread64']:
-                if syscall == 'read':
-                    read_res = syscalls.read_re.search(line)
-                elif syscall == 'pread64':
-                    read_res = syscalls.pread64_re.search(line)
-
-                if read_res:
-                    # store the path of the file that was read from, except
-                    # if it is a pipe
-                    read_path = read_res.group('path')
-                    if not read_path.startswith('pipe:['):
-                        read.add(read_path)
-                    else:
-                        # fd related to the pipe is an input
-                        pass
-                elif debug:
-                    print('read/pread64 failed:', line, file=sys.stderr)
             elif syscall in ['rename', 'renameat2']:
                 # renaming is important to track.
                 # Example: in the Linux kernel the file include/config/auto.conf
