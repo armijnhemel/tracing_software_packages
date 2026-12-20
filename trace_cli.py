@@ -582,21 +582,22 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
                 print('newfstatat failed:', line, file=sys.stderr)
         #elif syscall in ['read', 'pread64']:
         #    if syscall == 'read':
-        #        read_res = syscalls.read_re.search(line)
+        #        result = syscalls.read_re.search(line)
         #    elif syscall == 'pread64':
-        #        read_res = syscalls.pread64_re.search(line)
-
-        #    if read_res:
-        #        # store the path of the file that was read from, except
-        #        # if it is a pipe
-        #        read_path = read_res.group('path')
-        #        if not read_path.startswith('pipe:['):
-        #            read.add(read_path)
-        #        else:
-        #            # fd related to the pipe is an input
-        #            pass
-        #    elif debug:
-        #        print('read/pread64 failed:', line, file=sys.stderr)
+        #        result = syscalls.pread64_re.search(line)
+        #
+        #    if result:
+        #        if debug:
+        #            print(f'{syscall} failed:', line, file=sys.stderr)
+        #         continue
+        #    # store the path of the file that was read from, except
+        #    # if it is a pipe
+        #    read_path = read_res.group('path')
+        #    if not read_path.startswith('pipe:['):
+        #        read.add(read_path)
+        #    else:
+        #        # fd related to the pipe is an input
+        #        pass
 
         elif syscall == 'copy_file_range':
             result = syscalls.copy_file_range_re.search(line)
