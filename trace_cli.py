@@ -212,6 +212,7 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
             if pid not in parent_to_pid:
                 parent_to_pid[pid] = []
             parent_to_pid[pid].append(clone_pid)
+            trace_processes[pid].add_child(clone_pid)
 
             # create a new TraceProcess if it wasn't already created
             if clone_pid not in trace_processes:
