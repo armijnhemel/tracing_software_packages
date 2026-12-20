@@ -1103,8 +1103,11 @@ def search_path(pickle_directory, debug, search_path):
                 data = pickle.load(infile)
                 pid_deque.extend(data.children)
                 for written_file in data.written_files:
-                    # turn into a pathlib object
-                    pass
+                    # turn into a pathlib object so it can be matched
+                    if pathlib.Path(written_file).match(search_path):
+                        print(f"PID: {pid}")
+                        print(f"Command: {data.command['command']}")
+                        print()
 
                 for opened_file in data.renamed_files:
                     pass
