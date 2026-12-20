@@ -1109,6 +1109,7 @@ def search_path(pickle_directory, debug, search_path):
                         print("Opened files")
                         print(f"PID: {pid}")
                         print(f"Command: {data.command['command']}")
+                        print(f"Path: {opened_file.resolved_path}")
                         print()
 
                 for written_file in data.written_files:
@@ -1117,6 +1118,7 @@ def search_path(pickle_directory, debug, search_path):
                         print("Written files")
                         print(f"PID: {pid}")
                         print(f"Command: {data.command['command']}")
+                        print(f"Path: {written_file}")
                         print()
 
                 for opened_file in data.renamed_files:
@@ -1125,11 +1127,13 @@ def search_path(pickle_directory, debug, search_path):
                         print("Renamed files")
                         print(f"PID: {pid}")
                         print(f"Command: {data.command['command']}")
+                        print(f"Path: {opened_file.original_name}")
                         print()
                     if pathlib.Path(opened_file.renamed_name).match(search_path):
                         print("Renamed files")
                         print(f"PID: {pid}")
                         print(f"Command: {data.command['command']}")
+                        print(f"Path: {opened_file.renamed_name}")
                         print()
 
         except IndexError:
