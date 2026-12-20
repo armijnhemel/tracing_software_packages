@@ -235,6 +235,9 @@ class TraceProcess:
     def children(self, children):
         self._children = children
 
+    def add_child(self, child_pid):
+        self._children.append(child_pid)
+
     @property
     def command(self):
         return self._command
