@@ -252,6 +252,11 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
                                 trace_processes[clone_pid].remove_fd(fd)
                             except IndexError:
                                 break
+
+            # Set the command to the command of the parent process. This
+            # will typically be overwritten by either getpid() or execve()
+            # but not always.
+            trace_processes[clone_pid].command = trace_processes[pid].command
         elif syscall in ['chdir', 'fchdir']:
             if is_unfinished:
                 chdir_res = syscalls.chdir_unfinished_re.search(rest_of_line)
@@ -489,18 +494,27 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
         elif syscall == 'execve':
             # store the paths/names and parameters of programs that are (successfully) executed
             if is_unfinished:
-                continue
-            if is_resumed:
+                result = syscalls.execve_unfinished_re.search(line)
+                if result:
+                    # store the temporary data in temp_data
+                    command = {'command': result.group('command'), 'args': result.group('args')}
+                    if pid not in temp_data:
+                        temp_data[pid] = {}
+                    temp_data[pid][syscall] = command
                 continue
             if line.rsplit('=', maxsplit=1)[1].strip().startswith('-1'):
                 # skip unsuccessful execve() calls
                 continue
-            execveres = syscalls.execve_re.search(line)
-            if execveres:
-                command = {'command': execveres.group('command'), 'args': execveres.group('args')}
-                trace_processes[pid].command = command
-            elif debug:
-                print('execve failed:', line, file=sys.stderr)
+            if is_resumed:
+                command = temp_data[pid].pop(syscall)
+            else:
+                result = syscalls.execve_re.search(line)
+                if not result:
+                    if debug:
+                        print('execve failed:', line, file=sys.stderr)
+                    continue
+                command = {'command': result.group('command'), 'args': result.group('args')}
+            trace_processes[pid].command = command
         elif syscall == 'pipe2':
             # Extract file descriptor numbers and pipe number
             # man 7 pipe
@@ -1072,7 +1086,30 @@ def search_path(pickle_directory, debug, search_path):
     if not meta_file.exists():
         raise click.ClickException(f"{meta_file} does not exist")
 
-    meta, source_files, system_files, renamed_files, source_files_statted = get_files(pickle_directory, debug)
+    # load the data, starting with the top level meta file
+    with open(pickle_directory / 'meta.json', 'r', encoding='utf-8') as meta_file:
+        meta = json.load(meta_file)
+
+    pid_deque = collections.deque()
+    pid_deque.append(meta['root'])
+
+    basepath = pathlib.Path(meta['basepath'])
+
+    # load the first pickle and then recurse
+    while True:
+        try:
+            pid = pid_deque.popleft()
+            with open(pickle_directory / f"{pid}.pickle", 'rb') as infile:
+                data = pickle.load(infile)
+                pid_deque.extend(data.children)
+                for written_file in data.written_files:
+                    # turn into a pathlib object
+                    pass
+
+                for opened_file in data.renamed_files:
+                    pass
+        except IndexError:
+            break
 
 def single_tracefile(tracefile_root, pid, parent, cwd, command, output_directory, debug):
     '''Process a single trace file. Recurse into trace files of child processes.'''
