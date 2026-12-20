@@ -1102,15 +1102,35 @@ def search_path(pickle_directory, debug, search_path):
             with open(pickle_directory / f"{pid}.pickle", 'rb') as infile:
                 data = pickle.load(infile)
                 pid_deque.extend(data.children)
+                for opened_file in data.opened_files:
+                    # turn into a pathlib object so it can be matched
+                    if pathlib.Path(opened_file.resolved_path).match(search_path):
+                        print("Opened files")
+                        print(f"PID: {pid}")
+                        print(f"Command: {data.command['command']}")
+                        print()
+
                 for written_file in data.written_files:
                     # turn into a pathlib object so it can be matched
                     if pathlib.Path(written_file).match(search_path):
+                        print("Written files")
                         print(f"PID: {pid}")
                         print(f"Command: {data.command['command']}")
                         print()
 
                 for opened_file in data.renamed_files:
-                    pass
+                    # turn into a pathlib object so it can be matched
+                    if pathlib.Path(opened_file.original_name).match(search_path):
+                        print("Renamed files")
+                        print(f"PID: {pid}")
+                        print(f"Command: {data.command['command']}")
+                        print()
+                    if pathlib.Path(opened_file.renamed_name).match(search_path):
+                        print("Renamed files")
+                        print(f"PID: {pid}")
+                        print(f"Command: {data.command['command']}")
+                        print()
+
         except IndexError:
             break
 
