@@ -624,10 +624,10 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
             if syscall == 'write':
                 if is_resumed:
                     continue
-                write_res = syscalls.write_re.search(line)
+                result = syscalls.write_re.search(line)
             else:
-                write_res = syscalls.pwrite64_re.search(line)
-            if not write_res:
+                result = syscalls.pwrite64_re.search(line)
+            if not result:
                 if debug:
                     print(f'{syscall} failed:', line, file=sys.stderr)
                 continue
@@ -638,7 +638,7 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
                 continue
             # store the path of the file that was written to, except
             # if it is a pipe
-            write_path = write_res.group('path')
+            write_path = result.group('path')
             if not write_path.startswith('pipe:['):
                 trace_processes[pid].add_written_file(write_path)
             else:
@@ -1459,42 +1459,7 @@ def single_tracefile(tracefile_root, pid, parent, cwd, command, output_directory
                         linkpath = pathlib.Path(symlink_res.group('linkpath'))
                 elif debug:
                     print('symlinkat failed:', line, file=sys.stderr)
-            elif syscall in ['write', 'pwrite64']:
-                if syscall == 'write':
-                    write_res = syscalls.write_re.search(line)
-                else:
-                    write_res = syscalls.pwrite64_re.search(line)
-                if write_res:
-                    # extra sanity check to see if data was written
-                    try:
-                        num_bytes = int(line.strip().rsplit('=')[-1])
-                    except:
-                        continue
-                    # store the path of the file that was written to, except
-                    # if it is a pipe
-                    write_path = write_res.group('path')
-                    if not write_path.startswith('pipe:['):
-                        written.add(write_path)
-                    else:
-                        # fd related to the pipe is an output
-                        pass
-                elif debug:
-                    print('write/pwrite64 failed:', line, file=sys.stderr)
 
-    # store the results for the trace process
-    trace_process.children = children_pids
-    trace_process.opened_files = opened
-    trace_process.renamed_files = renamed
-    trace_process.statted_files = statted
-    trace_process.fds_to_pipe = fds_to_pipe
-    trace_process.pipe_to_fds = pipe_to_fds
-    trace_process.read_files = sorted(read)
-    trace_process.written_files = sorted(written)
-    trace_process.command = command
-
-    # write the results to a pickle
-    with open(output_directory / f"{trace_process.pid}.pickle", 'wb') as outfile:
-        pickle.dump(trace_process, outfile)
 
 if __name__ == "__main__":
     app()
