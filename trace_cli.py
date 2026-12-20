@@ -35,7 +35,7 @@ from tracer import tracer
 
 
 # these system calls can safely be ignored as inputs or outputs
-IGNORE_SYSCALLS = ['wait4', 'exit_group', 'lseek', 'utimensat']
+IGNORE_SYSCALLS = ['wait4', 'exit_group', 'lseek', 'utimensat', 'mkdir', 'unlink', 'unlinkat']
 
 # these directories can (possibly) safely be ignored as inputs or outputs
 IGNORE_DIRECTORIES = ['/dev/', '/proc/', '/sys/']
@@ -287,25 +287,27 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
             elif debug:
                 print('chdir/fchdir failed:', line, file=sys.stderr)
         elif syscall == 'getcwd':
-            getcwd_result = syscalls.getcwd_re.search(line)
-            if getcwd_result:
-                cwd = pathlib.Path(os.path.normpath(getcwd_result.group('cwd')))
-                if pid in trace_processes:
-                    trace_processes[pid].cwd = cwd
-                else:
-                    # TODO: what to do here?
-                    pass
-            elif debug:
-                print('getcwd failed:', line, file=sys.stderr)
+            result = syscalls.getcwd_re.search(line)
+            if not result:
+                if debug:
+                    print('getcwd failed:', line, file=sys.stderr)
+                continue
+            cwd = pathlib.Path(os.path.normpath(result.group('cwd')))
+            if pid in trace_processes:
+                trace_processes[pid].cwd = cwd
+            else:
+                # TODO: what to do here?
+                pass
         elif syscall == 'getpid':
             # create a placeholder for commands. This value is typically
             # overwritten when parsing execve
-            getpid_results = syscalls.getpid_re.search(line)
-            if getpid_results:
-                command = {'command': getpid_results.groups()[0], 'args': None}
-                trace_processes[pid].command = command
-            elif debug:
-                print('getpid failed:', line.strip(), file=sys.stderr)
+            result = syscalls.getpid_re.search(line)
+            if not result:
+                if debug:
+                    print('getpid failed:', line.strip(), file=sys.stderr)
+                continue
+            command = {'command': result.groups()[0], 'args': None}
+            trace_processes[pid].command = command
         elif syscall in ['openat']:
             if is_unfinished:
                 openres = syscalls.openat_unfinished_re.search(rest_of_line)
@@ -317,7 +319,7 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
                     if pid not in temp_data:
                         temp_data[pid] = {}
                     temp_data[pid][syscall] = {'orig_path': orig_path, 'flags': flags, 'cwd': cwd}
-                    continue
+                continue
             if rest_of_line.rsplit('=', maxsplit=1)[1].strip().startswith('-1'):
                 continue
             if is_resumed:
@@ -419,6 +421,85 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
                 if 'close' not in temp_data[pid]:
                     temp_data[pid]['close'] = []
                 temp_data[pid]['close'].append(fd)
+        elif syscall in ['dup', 'dup2', 'dup3']:
+            if syscall == 'dup':
+                dup_res = syscalls.dup_re.search(rest_of_line)
+                if not dup_res:
+                    continue
+
+                old_fd = int(dup_res.group('old_fd'))
+                new_fd = int(dup_res.group('new_fd'))
+                old_fd_resolved = dup_res.group('fd_resolved')
+            elif syscall in ['dup2', 'dup3']:
+                if is_unfinished:
+                    result = syscalls.dup23_re.search(rest_of_line)
+                    if result:
+                        # store the temporary data in temp_data
+                        if pid not in temp_data:
+                            temp_data[pid] = {}
+
+                        old_fd = int(result.group('old_fd'))
+                        new_fd = int(result.group('new_fd'))
+                        old_fd_resolved = result.group('old_fd_resolved')
+                        new_fd_resolved = result.group('new_fd_resolved')
+                        temp_data[pid][syscall] = {'old_fd': old_fd, 'new_fd': new_fd,
+                                                   'old_fd_resolved': old_fd_resolved,
+                                                   'new_fd_resolved': new_fd_resolved}
+                    continue
+                if is_resumed:
+                    result = temp_data[pid][syscall]
+                    old_fd = result['old_fd']
+                    new_fd = result['new_fd']
+                    old_fd_resolved = result['old_fd_resolved']
+                    new_fd_resolved = result['new_fd_resolved']
+                else:
+                    result = syscalls.dup23_re.search(line)
+                    if not result:
+                        # Sometimes there are calls without a new_fd_resolved but just an fd
+                        #
+                        # Example:
+                        #
+                        # 13852<sh> 1793197494.644678 dup2(3</tmp/busybox-1.37.0/scripts/gcc-version.sh>, 255) = 255</tmp/busybox-1.37.0/scripts/gcc-version.sh>
+                        result = syscalls.dup2_no_fd_resolved_re.search(line)
+                        if not result:
+                            if debug:
+                                print(f'{syscall} failed:', line, file=sys.stderr)
+                            continue
+
+                        new_fd_resolved = ""
+
+                    else:
+                        new_fd_resolved = result.group('new_fd_resolved')
+
+                    old_fd = int(result.group('old_fd'))
+                    new_fd = int(result.group('new_fd'))
+                    old_fd_resolved = result.group('old_fd_resolved')
+            continue
+
+            # If there is an open file
+            if old_fd in open_fds:
+                new_file = copy.deepcopy(open_fds[old_fd])
+                new_file.fd = new_fd
+                open_fds[new_fd] = new_file
+            trace_process.open_fds = list(open_fds.values())
+            if 'pipe:[' in old_fd_resolved or 'pipe:[' in new_fd_resolved:
+                pass
+
+        elif syscall == 'execve':
+            # store the paths/names and parameters of programs that are (successfully) executed
+            if is_unfinished:
+                continue
+            if is_resumed:
+                continue
+            if line.rsplit('=', maxsplit=1)[1].strip().startswith('-1'):
+                # skip unsuccessful execve() calls
+                continue
+            execveres = syscalls.execve_re.search(line)
+            if execveres:
+                command = {'command': execveres.group('command'), 'args': execveres.group('args')}
+                trace_processes[pid].command = command
+            elif debug:
+                print('execve failed:', line, file=sys.stderr)
         elif syscall == 'pipe2':
             # Extract file descriptor numbers and pipe number
             # man 7 pipe
@@ -484,6 +565,46 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
                 trace_processes[pid].add_statted_file(stat_file)
             elif debug:
                 print('newfstatat failed:', line, file=sys.stderr)
+        #elif syscall in ['read', 'pread64']:
+        #    if syscall == 'read':
+        #        read_res = syscalls.read_re.search(line)
+        #    elif syscall == 'pread64':
+        #        read_res = syscalls.pread64_re.search(line)
+
+        #    if read_res:
+        #        # store the path of the file that was read from, except
+        #        # if it is a pipe
+        #        read_path = read_res.group('path')
+        #        if not read_path.startswith('pipe:['):
+        #            read.add(read_path)
+        #        else:
+        #            # fd related to the pipe is an input
+        #            pass
+        #    elif debug:
+        #        print('read/pread64 failed:', line, file=sys.stderr)
+
+        elif syscall == 'copy_file_range':
+            result = syscalls.copy_file_range_re.search(line)
+            if not result:
+                if debug:
+                    print('copy_file_range failed:', line, file=sys.stderr)
+                continue
+            # check to see if data was written
+            try:
+                num_bytes = int(line.strip().rsplit('=')[-1])
+            except:
+                continue
+            if num_bytes == 0:
+                # According to
+                #
+                # $ man 2 copy_file_range
+                #
+                # "If the file offset of fd_in is at or past the end of  file,
+                # no bytes are copied, and copy_file_range() returns zero."
+                continue
+            # store the path of the file that was written to
+            write_path = result.group('out_path')
+            trace_processes[pid].add_written_file(write_path)
         elif syscall in ['write', 'pwrite64']:
             if syscall == 'write':
                 if is_resumed:
@@ -491,22 +612,23 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
                 write_res = syscalls.write_re.search(line)
             else:
                 write_res = syscalls.pwrite64_re.search(line)
-            if write_res:
-                # extra sanity check to see if data was written
-                try:
-                    num_bytes = int(line.strip().rsplit('=')[-1])
-                except:
-                    continue
-                # store the path of the file that was written to, except
-                # if it is a pipe
-                write_path = write_res.group('path')
-                if not write_path.startswith('pipe:['):
-                    trace_processes[pid].add_written_file(write_path)
-                else:
-                    # fd related to the pipe is an output
-                    pass
-            elif debug:
-                print('write/pwrite64 failed:', line, file=sys.stderr)
+            if not write_res:
+                if debug:
+                    print(f'{syscall} failed:', line, file=sys.stderr)
+                continue
+            # extra sanity check to see if data was written
+            try:
+                num_bytes = int(line.strip().rsplit('=')[-1])
+            except:
+                continue
+            # store the path of the file that was written to, except
+            # if it is a pipe
+            write_path = write_res.group('path')
+            if not write_path.startswith('pipe:['):
+                trace_processes[pid].add_written_file(write_path)
+            else:
+                # fd related to the pipe is an output
+                pass
         elif syscall in ['rename', 'renameat2']:
             # renaming is important to track.
             # Example: in the Linux kernel the file include/config/auto.conf
@@ -514,25 +636,45 @@ def process_trace(basepath, buildid, tracefile, output_directory, debug, force):
             if line.rsplit('=', maxsplit=1)[1].strip().startswith('-1'):
                 continue
             if syscall == 'rename':
-                rename_res = syscalls.rename_re.search(rest_of_line)
+                result = syscalls.rename_re.search(rest_of_line)
             else:
-                rename_res = syscalls.renameat2_re.search(rest_of_line)
-            if rename_res:
-                timestamp = float(rest_of_line.split(' ', maxsplit=1)[0])
-                if syscall == 'rename':
-                    original_name = pathlib.Path(rename_res.group('original'))
-                    original_cwd = cwd
-                    renamed_name = pathlib.Path(rename_res.group('renamed'))
-                    renamed_cwd = cwd
-                elif syscall == 'renameat2':
-                    original_name = pathlib.Path(rename_res.group('original'))
-                    original_cwd = pathlib.Path(rename_res.group('cwd'))
-                    renamed_name = pathlib.Path(rename_res.group('renamed'))
-                    renamed_cwd = pathlib.Path(rename_res.group('cwd2'))
-                renamed_file = tracer.RenamedFile(timestamp, original_name, original_cwd,
-                                                  renamed_name, renamed_cwd)
-                trace_processes[pid].add_renamed_file(renamed_file)
+                result = syscalls.renameat2_re.search(rest_of_line)
+            if not result:
+                if debug:
+                    print(f'{syscall} failed:', line, file=sys.stderr)
+                continue
+            timestamp = float(rest_of_line.split(' ', maxsplit=1)[0])
+            if syscall == 'rename':
+                original_name = pathlib.Path(result.group('original'))
+                original_cwd = cwd
+                renamed_name = pathlib.Path(result.group('renamed'))
+                renamed_cwd = cwd
+            elif syscall == 'renameat2':
+                original_name = pathlib.Path(result.group('original'))
+                original_cwd = pathlib.Path(result.group('cwd'))
+                renamed_name = pathlib.Path(result.group('renamed'))
+                renamed_cwd = pathlib.Path(result.group('cwd2'))
+            renamed_file = tracer.RenamedFile(timestamp, original_name, original_cwd,
+                                              renamed_name, renamed_cwd)
+            trace_processes[pid].add_renamed_file(renamed_file)
+        elif syscall in ['symlinkat']:
+            if line.rsplit('=', maxsplit=1)[1].strip().startswith('-1'):
+                continue
+            if syscall == 'symlinkat':
+                result = syscalls.symlinkat_re.search(rest_of_line)
+            if not result:
+                if debug:
+                    print('symlinkat failed:', line, file=sys.stderr)
+                continue
+            timestamp = float(rest_of_line.split(' ', maxsplit=1)[0])
+            if syscall == 'symlinkat':
+                target = pathlib.Path(result.group('target'))
+                linkpath = pathlib.Path(result.group('linkpath'))
 
+    # Write data per process
+    for pid in trace_processes:
+        with open(output_directory / f"{pid}.pickle", 'wb') as outfile:
+            pickle.dump(trace_processes[pid], outfile)
 
     # Finally write meta results to JSON
     meta = {'buildid': buildid, 'root': root_pid, 'basepath': str(basepath), 'output': 'pickle'}
